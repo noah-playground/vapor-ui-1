@@ -19,13 +19,18 @@ on:
                 required: true
                 type: string
 
-# Concurrency runs before job `if:`, so skipped events (bot review comments and non-`/recheck` or
-# unauthorized/bot issue comments) use `'ignored'` and each event type uses its own group.
+# Concurrency runs before job `if:`, so skipped events (non-success workflow_run completions such as
+# bot-triggered Risk Policy Prepare runs, bot review comments, and non-`/recheck` or unauthorized/bot
+# issue comments) use `'ignored'` and each event type uses its own group.
 # `issue_comment` disables `cancel-in-progress` so an invalid comment cannot cancel an active `/recheck`.
 concurrency:
     group: >-
         ${{ github.workflow }}-${{ github.event.workflow_run.pull_requests[0].number || github.event.pull_request.number || github.event.issue.number || inputs.pr || github.event.workflow_run.head_branch }}-${{ github.event_name }}-${{
             (
+                (
+                    github.event_name == 'workflow_run' &&
+                    github.event.workflow_run.conclusion != 'success'
+                ) ||
                 (
                     github.event_name == 'pull_request_review' &&
                     (
