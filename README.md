@@ -66,3 +66,5 @@ Vapor UI has a friendly community, we are always happy to help you get started:
 ## License
 
 MIT License © 2025 goorm, Inc
+
+<!-- test: vapor-agent 2-stage workflow_run e2e (run 2: concurrency fix) -->
