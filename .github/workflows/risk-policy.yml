@@ -77,8 +77,7 @@ jobs:
                   app-id: ${{ secrets.VAPOR_BOT_APP_ID }}
                   private-key: ${{ secrets.VAPOR_BOT_APP_PRIVATE_KEY }}
                   permission-contents: read
-                  permission-issues: write
-                  # Labels go through the Issues API, but on a PR GitHub answers 403 without this write.
+                  # Labels go through the Issues API, but on a PR GitHub checks this permission, not `issues`.
                   permission-pull-requests: write
 
             - name: Download PR context artifact
