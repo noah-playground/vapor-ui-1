@@ -40,6 +40,8 @@ interface ExistingData {
                 path: string;
                 line: number | null;
                 originalLine: number | null;
+                isResolved: boolean;
+                isOutdated: boolean;
                 comments: { nodes: { author: Author; body: string }[] };
             }>;
             reviews?: Page<{ author: Author; body: string }>;
@@ -55,7 +57,7 @@ query ($owner: String!, $name: String!, $pr: Int!, $threads: String, $reviews: S
     pullRequest(number: $pr) {
       reviewThreads(first: 100, after: $threads) @include(if: $withThreads) {
         pageInfo { hasNextPage endCursor }
-        nodes { path line originalLine comments(first: 1) { nodes { author { login } body } } }
+        nodes { path line originalLine isResolved isOutdated comments(first: 1) { nodes { author { login } body } } }
       }
       reviews(first: 100, after: $reviews) @include(if: $withReviews) {
         pageInfo { hasNextPage endCursor }
@@ -79,7 +81,7 @@ const send = (url: string, token: string, body: unknown) =>
 
 const belongsToProfile = (body: string, format: ReviewFormat) => body.startsWith(format.header);
 
-/** Every review thread and bot review body on the PR, read back through their markers. */
+/** Review threads (minus resolved ones whose code changed) and bot review bodies, read back through their markers. */
 export async function fetchExisting(
     { repo, pr }: Target,
     api: Api,
@@ -110,15 +112,20 @@ export async function fetchExisting(
 
         const { reviewThreads, reviews } = pullRequest;
         if (withThreads && reviewThreads) {
-            for (const { path, line, originalLine, comments } of reviewThreads.nodes) {
+            for (const thread of reviewThreads.nodes) {
+                const { path, line, originalLine, isResolved, isOutdated, comments } = thread;
+                // Resolved and the code changed since: the same finding now is a recurrence, so it gets a new thread.
+                // Resolved with the code unchanged is an accepted finding and stays quiet.
+                if (isResolved && isOutdated) continue;
                 const [first] = comments.nodes;
                 const at = line ?? originalLine;
                 if (!first?.author || at === null) continue;
-                for (const { category } of parseMarkers(first.body, format.marker)) {
+                for (const { category, side } of parseMarkers(first.body, format.marker)) {
                     existing.threads.push({
                         path,
                         line: at,
                         category,
+                        side,
                         author: normalizeActorLogin(first.author.login),
                     });
                 }
@@ -129,8 +136,8 @@ export async function fetchExisting(
         if (withReviews && reviews) {
             for (const { author, body } of reviews.nodes) {
                 if (!author || normalizeActorLogin(author.login) !== existing.viewer) continue;
-                for (const { path, line, category } of parseMarkers(body, format.marker)) {
-                    existing.bodyItems.push({ path, line, category });
+                for (const { path, line, category, side } of parseMarkers(body, format.marker)) {
+                    existing.bodyItems.push({ path, line, category, side });
                 }
                 if (belongsToProfile(body, format)) {
                     existing.lastNotesHash = parseNotesHash(body, format.notesMarker);

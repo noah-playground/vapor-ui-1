@@ -24,6 +24,7 @@ interface Thread {
     line: number | null;
     originalLine: number;
     isResolved: boolean;
+    isOutdated: boolean;
     author: string;
     body: string;
 }
@@ -125,12 +126,30 @@ const thread = (overrides: Partial<Thread>): Thread => ({
     line: 10,
     originalLine: 10,
     isResolved: false,
+    isOutdated: false,
     author: 'vapor-ui',
     body: markerOf('a.ts', 10),
     ...overrides,
 });
 
 describe('post', () => {
+    it.each([
+        { isResolved: false, isOutdated: false, posted: 0 },
+        { isResolved: false, isOutdated: true, posted: 0 },
+        { isResolved: true, isOutdated: false, posted: 0 },
+        { isResolved: true, isOutdated: true, posted: 1 },
+    ])(
+        '해결된 뒤 코드가 바뀐 스레드의 지적만 다시 올린다 (해결=$isResolved, outdated=$isOutdated)',
+        async ({ posted, ...state }) => {
+            const github = await mockGitHub({ threadPages: [[thread(state)]] });
+            vi.spyOn(console, 'error').mockImplementation(() => {});
+
+            await post({ findings: [located({})], notes: [] }, prTarget, github.api);
+
+            expect(github.posts()).toHaveLength(posted);
+        },
+    );
+
     beforeEach(() => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
     });
@@ -170,6 +189,30 @@ describe('post', () => {
         expect(second.body.body).toContain(
             `[\`a.ts:3\`](https://github.com/goorm-dev/vapor-ui/blob/${prTarget.sha}/a.ts#L3)`,
         );
+    });
+
+    it('422로 본문에 옮긴 diff 안 지적은 important를 유지한다', async () => {
+        const github = await mockGitHub({ statuses: [422] });
+
+        await post(
+            { findings: [located({ severity: 'important' })], notes: [] },
+            prTarget,
+            github.api,
+        );
+
+        expect(github.posts()[1].body.comments).toEqual([]);
+        expect(github.posts()[1].body.body).toContain('"severity":"important"');
+    });
+
+    it('삭제된 줄의 기존 스레드를 마커의 side로 알아보고 다시 올리지 않는다', async () => {
+        const body = markerOf('a.ts', 10).replace('"fp":"x"', '"fp":"x","side":"old"');
+        const github = await mockGitHub({ threadPages: [[thread({ body })]] });
+        const findings = [located({ side: 'old' }), located({ side: 'new' })];
+
+        await post({ findings, notes: [] }, prTarget, github.api);
+
+        const sides = github.posts()[0].body.comments.map(({ side }: { side: string }) => side);
+        expect(sides).toEqual(['RIGHT']);
     });
 
     it('재시도도 실패하면 throw한다', async () => {
